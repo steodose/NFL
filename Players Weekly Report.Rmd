@@ -55,6 +55,14 @@ pbp_rp <- data %>%
 current_week <- max(pbp_rp$week)
 current_season <- 2026
 
+# Qualifying minimums scale with weeks played, so the charts stay legible all
+# season without hand-editing. Tuned to show ~40 players per chart: every team's
+# starter plus a few No. 2s. Capped at 18 so playoff weeks don't raise the bar.
+weeks_played  <- min(current_week, 18)
+min_dropbacks <- 9 * weeks_played
+min_targets   <- round(5.5 * weeks_played)
+min_rushes    <- round(6.5 * weeks_played)
+
 ```
 
  
@@ -193,13 +201,18 @@ qb_summary_data <- nfl_qb |>
          pos = -rank)
 
 
-# Create gt table
-qb_summary_table <- qb_summary_data |> 
+# Shared colour scale so Pass EPA shading means the same thing in both tables
+epa_domain <- range(qb_summary_data$total_passing_epa, na.rm = TRUE)
+
+# Create one gt table per conference
+make_qb_table <- function(conf) {
+qb_summary_data |> 
+  filter(conference == conf) |> 
   select(headshot_url, player_display_name, team_logo_espn, team:total_interceptions, conference:comp_perc, total_passing_epa) |> 
-  gt() |> 
+  gt(id = paste0("qb_summary_", tolower(conf))) |> 
   tab_header(
-    title = md("**Quarterback Passing Summary**"), 
-    subtitle = glue("Minimum 100 pass yards, and ordered by passing TDs thrown. Thru Week {current_week}.")
+    title = md(glue("**{conf} Quarterback Passing Summary**")), 
+    subtitle = glue("Minimum 100 pass yards, ordered by passing EPA within each division. Thru Week {current_week}.")
     )  %>%
   cols_label(headshot_url = "",
              player_display_name = "Player",
@@ -221,7 +234,7 @@ qb_summary_table <- qb_summary_data |>
         palette = "RColorBrewer::PRGn",
         direction  = 1
       ) %>% as.character(),
-      domain = NULL, 
+      domain = epa_domain, 
       na.color = "#00441BFF"
     )
   ) %>%
@@ -249,8 +262,22 @@ qb_summary_table <- qb_summary_data |>
   tab_source_note(
     source_note = md("Table: @steodosescu | Data: nflfastR")
   )
+}
 
-qb_summary_table
+# AFC left, NFC right. The pair is wider than the 940px page column, so the
+# wrapper breaks out of it on wide screens and stacks the tables on narrow ones.
+htmltools::tagList(
+  htmltools::tags$style(htmltools::HTML("
+    .qb-split { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center;
+                width: min(1400px, 96vw); position: relative; left: 50%;
+                transform: translateX(-50%); }
+    .qb-split > div { flex: 1 1 600px; min-width: 0; overflow-x: auto; }
+  ")),
+  htmltools::div(class = "qb-split",
+    htmltools::div(make_qb_table("AFC")),
+    htmltools::div(make_qb_table("NFC"))
+  )
+)
 
 ```
 
@@ -357,7 +384,7 @@ qbs <- pbp_rp %>%
     cpoe_per_play = sum(cpoe, na.rm = TRUE) / n_plays,
     success_per_play = sum(success) / n_plays
   ) %>%
-  filter(n_dropbacks >= 50) %>% #Change this No. later in the season
+  filter(n_dropbacks >= min_dropbacks) %>%
   ungroup() # always ungroup if you no longer need the grouping effect
 
 
@@ -380,7 +407,7 @@ qb_success_rate <- qbs %>%
     y = "EPA per play",
     caption = "Data: @nflscrapR | Plot: @steodosescu",
     title = "Quarterback Performance",
-    subtitle = "2026 season, min 50 pass attempts, includes all QB's rush and pass plays."
+    subtitle = glue("2026 season, min {min_dropbacks} dropbacks, includes all QB's rush and pass plays. Thru Week {current_week}.")
   ) +
   theme_custom() +
   theme(plot.title = element_text(face = "bold", 
@@ -401,7 +428,7 @@ qb_success_rate +
 
 The below shows what quarterbacks have completed a either higher percentage or lower percentage of their passes than expected, according to the nflfastR model.
 
-```{r, echo = FALSE}
+```{r, echo = FALSE, fig.height = 10}
 
 qb_cpoe <- pbp_rp %>%
   filter(
@@ -424,13 +451,15 @@ qb_cpoe <- pbp_rp %>%
     cpoe_per_db >= 0 ~ "Overachieving", 
     TRUE ~ "Underachieving",
   )) %>% 
-  filter(n_dropbacks >= 50) %>% #Change this No. later in the season
-  ungroup() # always ungroup if you no longer need the grouping effect
+  filter(n_dropbacks >= min_dropbacks) %>%
+  ungroup() %>% # always ungroup if you no longer need the grouping effect
+  # A QB who changed teams has one row per team; tag those rows so they don't share a line
+  mutate(label = if_else(name %in% name[duplicated(name)], paste0(name, " (", posteam, ")"), name))
 
 # Make QB CPOE dumbbell plot (Commenting this out in favor of the comet plot below)
 
 # qb_cpoe_plot <- qb_cpoe %>% 
-  #  ggplot(aes(x = exp_cp_per_db, xend = cp_per_db, y = reorder(name, cpoe_per_db), group = name)) # + 
+  #  ggplot(aes(x = exp_cp_per_db, xend = cp_per_db, y = reorder(label, cpoe_per_db), group = name)) # + 
   #  geom_dumbbell(colour = "#dddddd",
    #               size = 2,
     #              colour_x = "#1380A1",
@@ -442,12 +471,12 @@ qb_cpoe <- pbp_rp %>%
  #   theme_custom() +
   #  theme(plot.title = element_text(face="bold"), text = element_text(family = "Titillium Web")) +
    # theme(plot.subtitle = element_markdown()) +
-    #geom_text(data=qb_cpoe, aes(x=cp_per_db, y=name, label=cp_per_db),
+    #geom_text(data=qb_cpoe, aes(x=cp_per_db, y=label, label=cp_per_db),
      #         color="#FAAB18", size=2.75, vjust=2.5, family="Titillium Web") +
-    #geom_text(data=qb_cpoe, aes(x=exp_cp_per_db, y=name, label=exp_cp_per_db),
+    #geom_text(data=qb_cpoe, aes(x=exp_cp_per_db, y=label, label=exp_cp_per_db),
      #         color="#1380A1", size=2.75, vjust=2.5, family="Titillium Web") +
     # geom_rect(data=qb_cpoe, aes(xmin=0.82, xmax=0.88, ymin=-Inf, ymax=Inf), fill="lightgrey") +
-    #geom_text(data=qb_cpoe, aes(label = cpoe_per_db, y=name, x=0.85), fontface="bold", size=3, # family="Titillium Web")
+    #geom_text(data=qb_cpoe, aes(label = cpoe_per_db, y=label, x=0.85), fontface="bold", size=3, # family="Titillium Web")
 
 # qb_cpoe_plot
 
@@ -456,21 +485,21 @@ qb_cpoe <- pbp_rp %>%
 
 comet_plot <- qb_cpoe %>% 
   ggplot() + 
-  geom_link(aes(x = exp_cp_per_db, y = reorder(name, cpoe_per_db), xend = cp_per_db, yend = reorder(name, cpoe_per_db), color = pos_neg, size = stat(index))) +
+  geom_link(aes(x = exp_cp_per_db, y = reorder(label, cpoe_per_db), xend = cp_per_db, yend = reorder(label, cpoe_per_db), color = pos_neg, size = stat(index))) +
   scale_color_manual(values = c("#00A087FF", "#E64B35FF")) +
   scale_size(range = c(.01, 4)) + 
   # scale_x_continuous(labels = c("-10", "-5", "0", "+5", "+10"), breaks = seq(-10, 10, 5)) +
   theme_custom() +
   geom_point(
-    data = filter(qb_cpoe, cpoe_per_db > 0),
-    aes(cp_per_db, y = reorder(name, cpoe_per_db), color = pos_neg),
+    data = filter(qb_cpoe, cpoe_per_db >= 0),
+    aes(cp_per_db, y = reorder(label, cpoe_per_db), color = pos_neg),
     shape = 21,
     fill = "white",
     size = 3.5
   )  +
   geom_point(
     data = filter(qb_cpoe, cpoe_per_db < 0),
-    aes(cp_per_db, y = reorder(name, cpoe_per_db), color = pos_neg),
+    aes(cp_per_db, y = reorder(label, cpoe_per_db), color = pos_neg),
     shape = 21,
     fill = "white",
     size = 3.5
@@ -478,7 +507,7 @@ comet_plot <- qb_cpoe %>%
   theme(legend.position = 'none') +
   labs(x = "Rate (%)", y = "",
          title = "Who's Over/Underachieving in the Pass Game?", 
-         subtitle = glue("Difference between **Expected Completion %** and **Actual Completion %**. Minimum 100 passes. Thru Week {current_week}"),
+         subtitle = glue("Difference between **Expected Completion %** and **Actual Completion %**. Minimum {min_dropbacks} dropbacks. Thru Week {current_week}"),
          caption = "Data Source: nflfastR \nGraphic: @steodosescu") +
     theme(plot.title = element_text(face = "bold", 
                                   size = 20, 
@@ -486,12 +515,57 @@ comet_plot <- qb_cpoe %>%
     )) +
     theme(plot.subtitle = element_markdown()) +
     geom_rect(data=qb_cpoe, aes(xmin=0.83, xmax=0.87, ymin=-Inf, ymax=Inf), fill="lightgrey") +
-    geom_text(data=qb_cpoe, aes(label = cpoe_per_db, y=name, x=0.85), fontface="bold", size=3, family="Titillium Web") +
+    geom_text(data=qb_cpoe, aes(label = cpoe_per_db, y=label, x=0.85), fontface="bold", size=3, family="Titillium Web") +
   annotate(geom = 'label', x = 0.50, y = 4.5, label = "Less Completions\nThan Expected", family = "Titillium Web", color = "#E64B35FF", fontface = 'bold', fill = "floralwhite", label.size = 0, size = 3) +
-  annotate(geom = 'label', x = 0.75, y = 24.5, label = "More Completions\nThan Expected", family = "Titillium Web", color = "#00A087FF", fontface = 'bold', fill = "floralwhite", label.size = 0, size = 3)
+  annotate(geom = 'label', x = 0.75, y = nrow(qb_cpoe) - 4.5, label = "More Completions\nThan Expected", family = "Titillium Web", color = "#00A087FF", fontface = 'bold', fill = "floralwhite", label.size = 0, size = 3)
 
 comet_plot
 
+
+```
+
+### Success Rate vs EPA per Dropback
+
+Success rate is the share of a quarterback's dropbacks that produce positive EPA, so it rewards consistency. EPA per dropback also captures the size of each gain or loss, so it rewards explosive plays and punishes sacks and turnovers. Quarterbacks up and to the right are doing both. Dropbacks include sacks and scrambles.
+
+```{r qb-success-epa, echo = FALSE}
+
+qb_dropbacks <- pbp_rp %>%
+  filter(pass == 1, penalty == 0, !is.na(name)) %>%
+  group_by(name, posteam) %>%
+  summarize(
+    n_dropbacks = n(),
+    epa_per_db = mean(epa),
+    success_rate = mean(success),
+    .groups = "drop"
+  ) %>%
+  filter(n_dropbacks >= min_dropbacks)
+
+# League-wide averages across every dropback, not just qualifying QBs
+league_db <- pbp_rp %>%
+  filter(pass == 1, penalty == 0) %>%
+  summarize(epa = mean(epa), success = mean(success))
+
+qb_dropbacks_plot <- qb_dropbacks %>%
+  left_join(nflfastR::teams_colors_logos, by = c("posteam" = "team_abbr")) %>%
+  ggplot(aes(x = success_rate, y = epa_per_db)) +
+  geom_hline(yintercept = league_db$epa, color = "red", linetype = "dashed", alpha = 0.5) +
+  geom_vline(xintercept = league_db$success, color = "red", linetype = "dashed", alpha = 0.5) +
+  geom_image(aes(image = team_logo_espn), size = 0.030, by = "width", asp = asp_ratio) +
+  geom_text_repel(aes(label = name), segment.color = "black",
+                  force = 1, point.padding = 0.1, segment.size = 0.2) +
+  scale_x_continuous(labels = scales::percent_format(accuracy = 1)) +
+  theme_custom() +
+  labs(x = "Success Rate (%)",
+       y = "EPA per Dropback",
+       title = "Passing Efficiency: Success Rate vs EPA",
+       subtitle = glue("Minimum {min_dropbacks} dropbacks. Dashed lines are the league average. Thru Week **{current_week}**."),
+       caption = "Data Source: nflfastR \nGraphic: @steodosescu"
+       ) +
+  theme(plot.title = element_text(face = "bold", size = 20, hjust = 0.5)) +
+  theme(plot.subtitle = element_markdown(hjust = 0.5))
+
+qb_dropbacks_plot
 
 ```
 
@@ -510,7 +584,7 @@ receiving <- pbp_rp %>%
   filter(!is.na(receiver_player_name) & play_type == "pass" & down <= 4) %>%
   group_by(receiver_player_name, posteam) %>%
   summarize(adot = mean(air_yards), targets = n(), catch_rate = sum(complete_pass)/targets) %>%
-  filter(targets >= 40) %>% #Change this No. later in the season
+  filter(targets >= min_targets) %>%
   ungroup() # always ungroup if you no longer need the grouping effect
 
 
@@ -521,14 +595,14 @@ receiver_plot <- receiving %>%
     ggplot(aes(x = adot, y = catch_rate)) + 
     geom_image(aes(image = team_logo_espn), size = 0.030, by = "width", asp = asp_ratio) +
     #geom_point(size = receiving$targets/10, alpha = 0.5) + # change this with targets no.
-    geom_text_repel(aes(label = receiver_player_name), color = "grey40", segment.color = "black") + 
+    geom_text_repel(aes(label = receiver_player_name), segment.color = "black") + 
     geom_smooth(method = lm, alpha = 0.5, linetype = "dashed", se = FALSE, color = "red", size = 1) + 
     scale_y_continuous(breaks = c(.4,.45,.5,.55,.6,.65,.7,.75,.8,.85)) +
     theme_custom() + 
     labs(x = "aDOT (Yards)", 
          y = "Catch Rate (%)",
         title = "Catch Rate vs aDOT",
-        subtitle = glue("Minimum 40 Targets. Average Depth of Target is based on Air Yards. Thru Week **{current_week}**."),
+        subtitle = glue("Minimum {min_targets} Targets. Average Depth of Target is based on Air Yards. Thru Week **{current_week}**."),
         caption = "Data Source: nflfastR \nGraphic: @steodosescu"
         ) +
         theme(plot.title = element_text(face = "bold", 
@@ -541,6 +615,51 @@ receiver_plot <- receiving %>%
 
 receiver_plot
   
+```
+
+### Success Rate vs EPA per Target
+
+The same view for pass catchers. Success rate is the share of targets that produce positive EPA, and EPA per target captures how much value each look generates, including incompletions and interceptions on passes thrown their way.
+
+```{r rec-success-epa, echo = FALSE}
+
+receiver_eff <- pbp_rp %>%
+  filter(!is.na(receiver_player_name) & play_type == "pass" & down <= 4) %>%
+  group_by(receiver_player_name, posteam) %>%
+  summarize(
+    targets = n(),
+    epa_per_target = mean(epa),
+    success_rate = mean(success),
+    .groups = "drop"
+  ) %>%
+  filter(targets >= min_targets)
+
+# League-wide averages across every target, not just qualifying receivers
+league_tgt <- pbp_rp %>%
+  filter(!is.na(receiver_player_name) & play_type == "pass" & down <= 4) %>%
+  summarize(epa = mean(epa), success = mean(success))
+
+receiver_eff_plot <- receiver_eff %>%
+  left_join(nflfastR::teams_colors_logos, by = c("posteam" = "team_abbr")) %>%
+  ggplot(aes(x = success_rate, y = epa_per_target)) +
+  geom_hline(yintercept = league_tgt$epa, color = "red", linetype = "dashed", alpha = 0.5) +
+  geom_vline(xintercept = league_tgt$success, color = "red", linetype = "dashed", alpha = 0.5) +
+  geom_image(aes(image = team_logo_espn), size = 0.030, by = "width", asp = asp_ratio) +
+  geom_text_repel(aes(label = receiver_player_name), segment.color = "black",
+                  force = 1, point.padding = 0.1, segment.size = 0.2) +
+  scale_x_continuous(labels = scales::percent_format(accuracy = 1)) +
+  theme_custom() +
+  labs(x = "Success Rate (%)",
+       y = "EPA per Target",
+       title = "Receiving Efficiency: Success Rate vs EPA",
+       subtitle = glue("Minimum {min_targets} Targets. Dashed lines are the league average. Thru Week **{current_week}**."),
+       caption = "Data Source: nflfastR \nGraphic: @steodosescu"
+       ) +
+  theme(plot.title = element_text(face = "bold", size = 20, hjust = 0.5)) +
+  theme(plot.subtitle = element_markdown(hjust = 0.5))
+
+receiver_eff_plot
+
 ```
 
 ***
@@ -557,8 +676,7 @@ rushing <- pbp_rp %>%
             epa_per_rush=sum(epa*rush)/n_rush,
             #epa = sum(epa, na.rm = TRUE) / n,
             success_per_rush=sum(rush*epa>0)/n_rush) %>%
-  filter(n_rush >= 50
-         ) %>% #Change this No. later in the season
+  filter(n_rush >= min_rushes) %>%
   ungroup() # always ungroup if you no longer need the grouping effect
 
 
@@ -579,7 +697,7 @@ rushing_plot <- rushing %>%
   labs(x = "Success Rate (%)", 
        y = "EPA/Rush",
        title = "Ground Attack: Rushing Efficiency",
-       subtitle = glue("Minimum 50 Rushes. Thru Week **{current_week}**."),
+       subtitle = glue("Minimum {min_rushes} Rushes. Thru Week **{current_week}**."),
        caption = "Data Source: nflfastR \nGraphic: @steodosescu"
        ) +
       theme(plot.title = element_text(face = "bold", 
