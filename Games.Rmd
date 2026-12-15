@@ -49,9 +49,9 @@ library(RSQLite)
 # Optional but makes R prefer not to display numbers in scientific notation
 options(scipen = 9999)
 
-#Load games data from Lee Sharpe/nflseedR
-games <- load_sharpe_games() %>% 
-  filter(season == 2026)
+# Load games data (Lee Sharpe's games file). nflseedR::load_sharpe_games() is
+# defunct as of nflseedR 2.1.0; load_schedules() serves the same file.
+games <- nflreadr::load_schedules(2026)
 
 ```
 
