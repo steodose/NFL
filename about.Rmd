@@ -11,7 +11,7 @@ This website is your home for everything modern, public NFL analytics have to of
 * Average Depth of Target (aDOT): Air yards on passing plays (ie does not consider yards gained after the catch). 
 * Success Rate (SR): The percentage of plays that were successful, defined as plays resulting in positive EPA for the offense and negative EPA for the defense. 
 
-More on these metrics and the models underpinning them can be found at [Open Source Football](https://www.opensourcefootball.com/posts/2020-09-28-nflfastr-ep-wp-and-cp-models/).
+More on these metrics and the models underpinning them can be found at Open Source Football: the [original nflfastR EP, WP and CP models](https://www.opensourcefootball.com/posts/2020-09-28-nflfastr-ep-wp-and-cp-models/), and the [December 2026 rebuild of the EP and WP models](https://opensourcefootball.com/posts/2026-12-11-nflverse-news/).
 
 ***
 
