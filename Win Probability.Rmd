@@ -30,7 +30,7 @@ This dashboard looks at individual NFL game win probability. It uses play-by-pla
 
 **What is Win Probability?**
 
-Win Probability (WP) is an estimate of a team’s likelihood of winning the game at a point in time given the current situation at the start of that play. Win Probability Added (WPA) is the change in WP from one play to the next. If you graph these WP changes throughout the course of the game you will get a visual representation of how that game played out. The nflfastR model uses logistic regression to model likelihood of winning after each play of the game based on the score, field position, home field advantage, distance to the first down, time remaining, etc.
+Win Probability (WP) is an estimate of a team’s likelihood of winning the game at a point in time given the current situation at the start of that play. Win Probability Added (WPA) is the change in WP from one play to the next. If you graph these WP changes throughout the course of the game you will get a visual representation of how that game played out. The nflfastR model estimates the likelihood of winning after each play of the game based on the score, field position, home field advantage, distance to the first down, time remaining, etc.
 
 **How do we measure game excitement?**
 
